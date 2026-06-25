@@ -13,5 +13,8 @@ def test_version() -> None:
 def test_auth_status_placeholder() -> None:
     runner = CliRunner()
     result = runner.invoke(app, ["auth", "status"])
+
     assert result.exit_code == 0
-    assert "TODO" in result.stdout
+    assert "Auth Status" in result.stdout
+    assert "実API未接続" in result.stdout
+    assert "Cookie" in result.stdout

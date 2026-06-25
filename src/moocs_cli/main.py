@@ -5,6 +5,8 @@ from typing import Annotated
 import typer
 
 from moocs_cli import __version__
+from moocs_cli.auth_workflow import show_auth_status
+from moocs_cli.courses_workflow import show_mock_courses
 from moocs_cli.download_workflow import run_mock_download
 
 app = typer.Typer(help="INIAD MOOCs CLI")
@@ -60,13 +62,13 @@ def courses(
         typer.echo("TODO: real API mode is not implemented yet. Use --mock for now.")
         raise typer.Exit(code=1)
 
-    typer.echo("TODO: list mock courses")
+    show_mock_courses()
 
 
 @auth_app.command("status")
 def auth_status() -> None:
     """Show authentication status without printing secrets."""
-    typer.echo("TODO: auth status. Real API is not connected. Cookie is not configured.")
+    show_auth_status()
 
 if __name__ == "__main__":
     app()
