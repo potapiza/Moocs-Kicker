@@ -1,51 +1,65 @@
 """CLI entrypoint."""
 
+from typing import Annotated
+
 import typer
 
 from moocs_cli import __version__
+from moocs_cli.download_workflow import run_mock_download
 
 app = typer.Typer(help="INIAD MOOCs CLI")
 auth_app = typer.Typer(help="Authentication commands")
 app.add_typer(auth_app, name="auth")
 
 
+def version_callback(value: bool) -> None:
+    """Print version and exit."""
+    if value:
+        typer.echo(f"moocs-cli {__version__}")
+        raise typer.Exit()
+
+
 @app.callback()
 def callback(
-    version: bool = typer.Option(False, "--version", help="Show version and exit."),
+    version: Annotated[
+        bool,
+        typer.Option(
+            "--version",
+            help="Show version and exit.",
+            callback=version_callback,
+            is_eager=True,
+        ),
+    ] = False,
 ) -> None:
-    if version:
-        typer.echo(__version__)
-        raise typer.Exit
+    """Moocs CLI root command."""
 
 
 @app.command()
 def shell() -> None:
-    """Start the dedicated moocs shell/TUI.
-
-    TODO: Implement Ubuntu-like custom prompt / TUI here.
-    Candidate libraries:
-    - rich only: simple styled REPL
-    - prompt_toolkit: shell-like prompt, history, completion
-    - textual: full terminal UI app
-    """
+    """Start the dedicated moocs shell/TUI."""
     typer.echo("TODO: start moocs shell")
 
 
 @app.command()
-def download(mock: bool = typer.Option(False, "--mock", help="Use mock data.")) -> None:
+def download(
+    mock: Annotated[bool, typer.Option("--mock", help="Use mock data.")] = False,
+) -> None:
     """Download selected material."""
     if not mock:
         typer.echo("TODO: real API mode is not implemented yet. Use --mock for now.")
         raise typer.Exit(code=1)
-    typer.echo("TODO: implement mock download flow")
 
+    run_mock_download()
 
 @app.command()
-def courses(mock: bool = typer.Option(False, "--mock", help="Use mock data.")) -> None:
+def courses(
+    mock: Annotated[bool, typer.Option("--mock", help="Use mock data.")] = False,
+) -> None:
     """List courses."""
     if not mock:
         typer.echo("TODO: real API mode is not implemented yet. Use --mock for now.")
         raise typer.Exit(code=1)
+
     typer.echo("TODO: list mock courses")
 
 
@@ -53,3 +67,6 @@ def courses(mock: bool = typer.Option(False, "--mock", help="Use mock data.")) -
 def auth_status() -> None:
     """Show authentication status without printing secrets."""
     typer.echo("TODO: auth status. Real API is not connected. Cookie is not configured.")
+
+if __name__ == "__main__":
+    app()
