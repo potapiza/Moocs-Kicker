@@ -8,10 +8,17 @@ from moocs_cli import __version__
 from moocs_cli.auth_workflow import show_auth_status
 from moocs_cli.courses_workflow import show_mock_courses
 from moocs_cli.download_workflow import run_mock_download
+from moocs_cli.license_workflow import (
+    activate_license_interactive,
+    clear_license_interactive,
+    show_license_status,
+)
 
 app = typer.Typer(help="INIAD MOOCs CLI")
 auth_app = typer.Typer(help="Authentication commands")
 app.add_typer(auth_app, name="auth")
+license_app = typer.Typer(help="License commands")
+app.add_typer(license_app, name="license")
 
 
 def version_callback(value: bool) -> None:
@@ -69,6 +76,23 @@ def courses(
 def auth_status() -> None:
     """Show authentication status without printing secrets."""
     show_auth_status()
+
+@license_app.command("activate")
+def license_activate() -> None:
+    """Activate license."""
+    activate_license_interactive()
+
+
+@license_app.command("status")
+def license_status() -> None:
+    """Show license status."""
+    show_license_status()
+
+
+@license_app.command("clear")
+def license_clear() -> None:
+    """Clear saved license."""
+    clear_license_interactive()
 
 if __name__ == "__main__":
     app()
