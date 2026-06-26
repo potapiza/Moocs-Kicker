@@ -6,6 +6,12 @@ import typer
 
 from moocs_cli import __version__
 from moocs_cli.auth_workflow import show_auth_status
+from moocs_cli.config_workflow import (
+    reset_config_interactive,
+    set_download_dir_interactive,
+    set_shell_user_interactive,
+    show_config,
+)
 from moocs_cli.courses_workflow import show_mock_courses
 from moocs_cli.download_workflow import run_mock_download
 from moocs_cli.license_workflow import (
@@ -20,6 +26,8 @@ auth_app = typer.Typer(help="Authentication commands")
 app.add_typer(auth_app, name="auth")
 license_app = typer.Typer(help="License commands")
 app.add_typer(license_app, name="license")
+config_app = typer.Typer(help="Config commands")
+app.add_typer(config_app, name="config")
 
 
 def version_callback(value: bool) -> None:
@@ -95,5 +103,28 @@ def license_clear() -> None:
     """Clear saved license."""
     clear_license_interactive()
 
+@config_app.command("show")
+def config_show() -> None:
+    """Show config."""
+    show_config()
+
+
+@config_app.command("set-shell-user")
+def config_set_shell_user() -> None:
+    """Set shell user."""
+    set_shell_user_interactive()
+
+
+@config_app.command("set-download-dir")
+def config_set_download_dir() -> None:
+    """Set download directory."""
+    set_download_dir_interactive()
+
+
+@config_app.command("reset")
+def config_reset() -> None:
+    """Reset config."""
+    reset_config_interactive()
+    
 if __name__ == "__main__":
     app()

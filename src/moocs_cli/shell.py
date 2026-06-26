@@ -12,6 +12,7 @@ from rich.panel import Panel
 
 from moocs_cli import __version__, store
 from moocs_cli.auth_workflow import show_auth_status
+from moocs_cli.config import load_config
 from moocs_cli.courses_workflow import show_mock_courses
 from moocs_cli.download_workflow import run_mock_download
 from moocs_cli.license import get_license_status
@@ -34,13 +35,12 @@ COMMANDS = [
 
 
 def get_shell_user() -> str:
-    """Return shell display user."""
-    return "TA PO"
+    config = load_config()
+    return config.shell_user
 
 
-def get_prompt_dir() -> Path:
-    """Return directory shown in prompt."""
-    return Path.home() / "Downloads"
+def get_prompt_dir():
+    return load_config().download_dir
 
 
 def get_short_path(path: Path) -> str:
