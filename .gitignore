@@ -16,3 +16,12 @@ downloads/
 *.cookies
 session.json
 cookies.json
+
+# application local data
+license.json
+config.json
+shell_history.txt
+
+# IDE
+.vscode/
+.idea/

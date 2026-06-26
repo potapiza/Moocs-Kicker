@@ -13,6 +13,7 @@ from moocs_cli.license_workflow import (
     clear_license_interactive,
     show_license_status,
 )
+from moocs_cli.shell import start_shell
 
 app = typer.Typer(help="INIAD MOOCs CLI")
 auth_app = typer.Typer(help="Authentication commands")
@@ -46,7 +47,7 @@ def callback(
 @app.command()
 def shell() -> None:
     """Start the dedicated moocs shell/TUI."""
-    typer.echo("TODO: start moocs shell")
+    start_shell()
 
 
 @app.command()

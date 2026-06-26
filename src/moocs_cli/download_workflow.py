@@ -3,7 +3,7 @@
 from pathlib import Path
 
 from rich.console import Console
-
+from moocs_cli.license import require_valid_license
 from moocs_cli import browser, downloader, mock_data
 
 console = Console()
