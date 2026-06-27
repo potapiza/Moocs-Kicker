@@ -16,6 +16,7 @@ class AppConfig(BaseModel):
     download_dir: Path = Field(default_factory=lambda: Path("downloads"))
     shell_user: str = "TA PO"
     theme: str = "default"
+    license_manifest_url: str = ""
 
 
 def load_config() -> AppConfig:

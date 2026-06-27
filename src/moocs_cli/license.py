@@ -5,10 +5,14 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import httpx
+
 from moocs_cli import store
 
 DEV_KEY = "MOOCS-DEV-KEY"
 TRIAL_KEY = "MOOCS-TRIAL-KEY"
+
+REMOTE_LICENSE_URL = "https://raw.githubusercontent.com/potapiza/moocs-license-server/refs/heads/main/licenses.json"
 
 
 @dataclass(frozen=True)
@@ -26,19 +30,50 @@ def hash_key(key: str) -> str:
     return hashlib.sha256(key.encode("utf-8")).hexdigest()
 
 
-def activate_license(key: str) -> LicenseStatus:
-    """Activate a license key.
+def fetch_remote_licenses(url: str = REMOTE_LICENSE_URL) -> dict[str, Any]:
+    """Fetch remote license manifest."""
+    if not url:
+        raise ValueError("Remote license URL is not configured.")
 
-    MVP behavior:
-    - MOOCS-DEV-KEY: lifetime
-    - MOOCS-TRIAL-KEY: 7 days
-    """
+    response = httpx.get(url, timeout=10.0)
+    response.raise_for_status()
+
+    data = response.json()
+
+    if not isinstance(data, dict):
+        raise ValueError("Remote license manifest must be a JSON object.")
+
+    return data
+
+
+def find_remote_license(
+    key_hash: str,
+    manifest: dict[str, Any],
+) -> dict[str, Any] | None:
+    """Find license record by key hash."""
+    licenses = manifest.get("licenses")
+
+    if not isinstance(licenses, list):
+        return None
+
+    for item in licenses:
+        if not isinstance(item, dict):
+            continue
+
+        if item.get("key_hash") == key_hash:
+            return item
+
+    return None
+
+
+def activate_license(key: str) -> LicenseStatus:
+    """Activate a license key."""
     cleaned_key = key.strip()
 
     if cleaned_key == DEV_KEY:
         status = LicenseStatus(
             active=True,
-            message="ライセンスは有効です。",
+            message="開発用ライセンスは有効です。",
             plan="dev",
             expires_at=None,
         )
@@ -55,10 +90,55 @@ def activate_license(key: str) -> LicenseStatus:
         save_license(status, cleaned_key)
         return status
 
-    return LicenseStatus(
-        active=False,
-        message="ライセンスキーが無効です。",
+    key_hash = "sha256:" + hash_key(cleaned_key)
+
+    try:
+        manifest = fetch_remote_licenses()
+    except httpx.HTTPError:
+        return LicenseStatus(
+            active=False,
+            message="ライセンス情報を取得できませんでした。ネットワーク接続を確認してください。",
+        )
+    except ValueError:
+        return LicenseStatus(
+            active=False,
+            message="ライセンス情報の形式が正しくありません。",
+        )
+
+    record = find_remote_license(key_hash, manifest)
+
+    if record is None:
+        return LicenseStatus(
+            active=False,
+            message="ライセンスキーが無効です。",
+        )
+
+    if record.get("revoked") is True:
+        return LicenseStatus(
+            active=False,
+            message="このライセンスキーは無効化されています。",
+        )
+
+    plan = record.get("plan")
+    expires_at = parse_datetime(record.get("expires_at"))
+
+    if expires_at is not None and datetime.now(UTC) > expires_at:
+        return LicenseStatus(
+            active=False,
+            message="ライセンスの有効期限が切れています。",
+            plan=str(plan) if plan else None,
+            expires_at=expires_at,
+        )
+
+    status = LicenseStatus(
+        active=True,
+        message="ライセンスは有効です。",
+        plan=str(plan) if plan else None,
+        expires_at=expires_at,
     )
+
+    save_license(status, cleaned_key)
+    return status
 
 
 def get_license_status() -> LicenseStatus:
@@ -80,14 +160,14 @@ def get_license_status() -> LicenseStatus:
         return LicenseStatus(
             active=False,
             message="ライセンスの有効期限が切れています。",
-            plan=plan,
+            plan=str(plan) if plan else None,
             expires_at=expires_at,
         )
 
     return LicenseStatus(
         active=True,
         message="ライセンスは有効です。",
-        plan=plan,
+        plan=str(plan) if plan else None,
         expires_at=expires_at,
     )
 
@@ -95,7 +175,7 @@ def get_license_status() -> LicenseStatus:
 def save_license(status: LicenseStatus, key: str) -> None:
     """Save license status without storing raw key."""
     data: dict[str, Any] = {
-        "key_hash": hash_key(key),
+        "key_hash": "sha256:" + hash_key(key),
         "plan": status.plan,
         "expires_at": status.expires_at.isoformat() if status.expires_at else None,
         "activated_at": datetime.now(UTC).isoformat(),
