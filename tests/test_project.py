@@ -16,5 +16,5 @@ def test_auth_status_placeholder() -> None:
 
     assert result.exit_code == 0
     assert "Auth Status" in result.stdout
-    assert "実API未接続" in result.stdout
-    assert "Cookie" in result.stdout
+    assert "Status:" in result.stdout
+    assert "Cookie values: hidden" in result.stdout

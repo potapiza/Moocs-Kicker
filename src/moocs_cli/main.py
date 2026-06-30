@@ -5,7 +5,11 @@ from typing import Annotated
 import typer
 
 from moocs_cli import __version__
-from moocs_cli.auth_workflow import show_auth_status
+from moocs_cli.auth_workflow import (
+    clear_auth_interactive,
+    import_cookie_interactive,
+    show_auth_status,
+)
 from moocs_cli.config_workflow import (
     reset_config_interactive,
     set_download_dir_interactive,
@@ -125,6 +129,18 @@ def config_set_download_dir() -> None:
 def config_reset() -> None:
     """Reset config."""
     reset_config_interactive()
-    
+
+@auth_app.command("import")
+def auth_import() -> None:
+    """Import Cookie header."""
+    import_cookie_interactive()
+
+
+@auth_app.command("clear")
+def auth_clear() -> None:
+    """Clear saved authentication data."""
+    clear_auth_interactive()
+
+
 if __name__ == "__main__":
     app()
