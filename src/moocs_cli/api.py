@@ -21,7 +21,7 @@ from moocs_cli.errors import (
     NetworkError,
     SvgNotFoundError,
 )
-from moocs_cli.google_auth import load_google_cookies, validate_google_cookie_jar
+from moocs_cli.google_auth import load_google_cookies
 from moocs_cli.models import Course, Lecture, Page, Slide
 
 BASE_URL = "https://moocs.iniad.org"
@@ -285,18 +285,12 @@ class MoocsApiClient:
 class GoogleSlidesClient:
     """Google Slides client that never receives MOOCs cookies."""
 
-    def __init__(
-        self,
-        timeout: float = 20.0,
-        *,
-        google_cookies: httpx.Cookies | None = None,
-    ) -> None:
-        cookies = google_cookies if google_cookies is not None else load_google_cookies()
+    def __init__(self, timeout: float = 20.0) -> None:
         self.client = httpx.Client(
             timeout=timeout,
-            follow_redirects=False,
+            follow_redirects=True,
             headers={"User-Agent": "Mozilla/5.0 moocs-cli/0.1.0"},
-            cookies=validate_google_cookie_jar(cookies),
+            cookies=load_google_cookies(),
         )
 
     def close(self) -> None:
@@ -442,7 +436,7 @@ def _raise_for_google_status(response: httpx.Response) -> None:
     """Convert Google HTTP errors before response content is inspected."""
     if response.status_code == 401:
         raise GoogleSlidesAuthenticationRequiredError(
-            "Google Slidesの認証が必要です。Googleログイン対応はまだ未実装です。"
+            "Google Slidesの認証が必要です。`moocs auth login` を再実行してください。"
         )
 
     try:

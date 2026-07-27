@@ -10,7 +10,7 @@ import time
 from contextlib import suppress
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
-from http.cookiejar import Cookie
+from http.cookiejar import Cookie, CookieJar
 from pathlib import Path
 from typing import Any
 
@@ -146,17 +146,74 @@ def import_google_cookie_file(source: Path) -> GoogleAuthStatus:
     return get_google_auth_status()
 
 
-def save_google_cookie_records(records: list[GoogleCookieRecord]) -> None:
+def save_google_cookie_jar(
+    cookies: CookieJar,
+    *,
+    validation_status: str = "valid",
+) -> None:
+    """Save only non-expired Google cookies from a shared authentication jar."""
+    if validation_status not in VALIDATION_STATES:
+        raise GoogleSessionFormatError(
+            "Googleセッションの検証状態が正しくありません。"
+        )
+
+    now = time.time()
+    records = [
+        GoogleCookieRecord(
+            name=cookie.name,
+            value=cookie.value,
+            domain=cookie.domain,
+            path=cookie.path or "/",
+            expires_at=float(cookie.expires) if cookie.expires is not None else None,
+            secure=cookie.secure,
+            http_only=any(
+                str(key).lower() == "httponly"
+                for key in getattr(cookie, "_rest", {})
+            ),
+        )
+        for cookie in cookies
+        if (
+            isinstance(cookie.value, str)
+            and is_google_cookie_domain(cookie.domain)
+            and (cookie.expires is None or cookie.expires > now)
+        )
+    ]
+    if not records:
+        raise GoogleSessionFormatError(
+            "Google SAML認証後の有効なGoogle Cookieを取得できませんでした。"
+        )
+
+    save_google_cookie_records(
+        records,
+        validation_status=validation_status,
+    )
+
+
+def save_google_cookie_records(
+    records: list[GoogleCookieRecord],
+    *,
+    validation_status: str = "not_checked",
+) -> None:
     """Atomically save validated Google cookie records with private permissions."""
+    if validation_status not in VALIDATION_STATES:
+        raise GoogleSessionFormatError(
+            "Googleセッションの検証状態が正しくありません。"
+        )
+
     validated = [_validate_record(asdict(record)) for record in records]
+    checked_at = (
+        datetime.now(UTC).isoformat()
+        if validation_status != "not_checked"
+        else None
+    )
     data = {
         "schema_version": GOOGLE_SESSION_SCHEMA_VERSION,
         "provider": GOOGLE_SESSION_PROVIDER,
         "saved_at": datetime.now(UTC).isoformat(),
         "cookies": [asdict(record) for record in validated],
         "last_validation": {
-            "status": "not_checked",
-            "checked_at": None,
+            "status": validation_status,
+            "checked_at": checked_at,
         },
     }
     _save_private_json_atomic(store.get_google_session_file(), data)

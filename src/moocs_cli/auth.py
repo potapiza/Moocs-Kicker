@@ -8,6 +8,12 @@ import httpx
 from bs4 import BeautifulSoup
 
 from moocs_cli import store
+from moocs_cli.errors import GoogleSessionError
+from moocs_cli.google_auth import save_google_cookie_jar
+from moocs_cli.google_saml import (
+    GoogleSamlAuthenticationError,
+    authenticate_google_saml,
+)
 
 
 @dataclass(frozen=True)
@@ -220,7 +226,12 @@ class AuthError(RuntimeError):
     """Authentication error."""
 
 
-def login_with_password(username: str, password: str) -> AuthStatus:
+def login_with_password(
+    username: str,
+    password: str,
+    *,
+    transport: httpx.BaseTransport | None = None,
+) -> AuthStatus:
     """Login to MOOCs with INIAD ID/password.
 
     Password is never saved.
@@ -232,6 +243,7 @@ def login_with_password(username: str, password: str) -> AuthStatus:
         headers={
             "User-Agent": "Mozilla/5.0 moocs-cli/0.1.0",
         },
+        transport=transport,
     ) as client:
         response = client.get("/auth/iniad")
         response.raise_for_status()
@@ -283,11 +295,20 @@ def login_with_password(username: str, password: str) -> AuthStatus:
         if not moocs_cookies:
             raise AuthError("ログインCookieを取得できませんでした。")
 
+        try:
+            authenticate_google_saml(client, username, password)
+            save_google_cookie_jar(
+                client.cookies.jar,
+                validation_status="valid",
+            )
+        except (GoogleSamlAuthenticationError, GoogleSessionError) as error:
+            raise AuthError(str(error)) from error
+
         save_cookies(_cookie_jar_from_records(moocs_cookies))
 
         return AuthStatus(
             configured=True,
-            message="MOOCsログインに成功しました。",
+            message="MOOCsとGoogle SAMLのログインに成功しました。",
         )
 
 
