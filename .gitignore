@@ -18,6 +18,7 @@ session.json
 cookies.json
 google/session.json
 google/.session.*.tmp
+google/browser-profile/
 
 # application local data
 license.json

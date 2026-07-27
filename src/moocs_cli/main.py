@@ -23,6 +23,7 @@ from moocs_cli.download_workflow import run_api_download, run_mock_download
 from moocs_cli.google_auth_workflow import (
     clear_google_auth_file,
     import_google_auth_file,
+    run_google_browser_auth,
     show_google_auth_status,
 )
 from moocs_cli.license_workflow import (
@@ -182,6 +183,28 @@ def google_auth_import(
 def google_auth_clear() -> None:
     """Clear only the saved Google session."""
     clear_google_auth_file()
+
+
+@google_auth_app.command("browser")
+def google_auth_browser(
+    embed_url: Annotated[
+        str | None,
+        typer.Option(
+            "--embed-url",
+            help="Canonical Google Slides embed URL. Uses MOOCs when omitted.",
+        ),
+    ] = None,
+    timeout_seconds: Annotated[
+        float,
+        typer.Option(
+            "--timeout",
+            min=1.0,
+            help="Maximum browser login time in seconds.",
+        ),
+    ] = 300.0,
+) -> None:
+    """Authenticate Google Slides in a dedicated visible browser."""
+    run_google_browser_auth(embed_url, timeout_seconds)
 
 
 if __name__ == "__main__":
