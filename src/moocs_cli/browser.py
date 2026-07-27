@@ -2,6 +2,7 @@
 
 import questionary
 
+from moocs_cli.errors import EmptySelectionError
 from moocs_cli.models import Course, Lecture, Page, Slide
 
 
@@ -27,6 +28,9 @@ def format_slide(slide: Slide) -> str:
 
 def select_year(years: list[int]) -> int:
     """Select a year."""
+    if not years:
+        raise EmptySelectionError("選択できる年度がありません。")
+
     selected = questionary.select(
         "年度を選択してください:",
         choices=[str(year) for year in years],
@@ -40,6 +44,9 @@ def select_year(years: list[int]) -> int:
 
 def select_course(courses: list[Course]) -> Course:
     """Select a course."""
+    if not courses:
+        raise EmptySelectionError("選択できる授業がありません。")
+
     selected = questionary.select(
         "授業を選択してください:",
         choices=[format_course(course) for course in courses],
@@ -57,6 +64,9 @@ def select_course(courses: list[Course]) -> Course:
 
 def select_lecture(lectures: list[Lecture]) -> Lecture:
     """Select a lecture."""
+    if not lectures:
+        raise EmptySelectionError("選択できる講義がありません。")
+
     selected = questionary.select(
         "講義を選択してください:",
         choices=[format_lecture(lecture) for lecture in lectures],
@@ -74,6 +84,9 @@ def select_lecture(lectures: list[Lecture]) -> Lecture:
 
 def select_page(pages: list[Page]) -> Page:
     """Select a page."""
+    if not pages:
+        raise EmptySelectionError("選択できるページがありません。")
+
     selected = questionary.select(
         "ページを選択してください:",
         choices=[format_page(page) for page in pages],
@@ -91,6 +104,9 @@ def select_page(pages: list[Page]) -> Page:
 
 def select_slide(slides: list[Slide]) -> Slide:
     """Select a slide."""
+    if not slides:
+        raise EmptySelectionError("選択できるGoogle Slidesがありません。")
+
     selected = questionary.select(
         "スライドを選択してください:",
         choices=[format_slide(slide) for slide in slides],

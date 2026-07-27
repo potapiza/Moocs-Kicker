@@ -64,3 +64,30 @@ def clear_auth_interactive() -> None:
 
     auth.clear_auth()
     console.print("[green]保存済みCookieを削除しました。[/green]")
+
+
+def login_interactive() -> None:
+    """Login to MOOCs interactively."""
+    username = questionary.text("INIAD ID:").ask()
+
+    if username is None:
+        console.print("[yellow]キャンセルしました。[/yellow]")
+        return
+
+    password = questionary.password("INIAD Password:").ask()
+
+    if password is None:
+        console.print("[yellow]キャンセルしました。[/yellow]")
+        return
+
+    try:
+        status = auth.login_with_password(username.strip(), password)
+    except auth.AuthError as error:
+        console.print(f"[red]{error}[/red]")
+        return
+    except Exception:
+        console.print("[red]ログイン中にエラーが発生しました。[/red]")
+        return
+
+    console.print(f"[green]{status.message}[/green]")
+    console.print("[dim]パスワードは保存していません。Cookieのみ保存しました。[/dim]")

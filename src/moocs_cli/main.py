@@ -8,6 +8,7 @@ from moocs_cli import __version__
 from moocs_cli.auth_workflow import (
     clear_auth_interactive,
     import_cookie_interactive,
+    login_interactive,
     show_auth_status,
 )
 from moocs_cli.config_workflow import (
@@ -17,7 +18,7 @@ from moocs_cli.config_workflow import (
     show_config,
 )
 from moocs_cli.courses_workflow import show_mock_courses
-from moocs_cli.download_workflow import run_mock_download
+from moocs_cli.download_workflow import run_api_download, run_mock_download
 from moocs_cli.license_workflow import (
     activate_license_interactive,
     clear_license_interactive,
@@ -67,11 +68,12 @@ def download(
     mock: Annotated[bool, typer.Option("--mock", help="Use mock data.")] = False,
 ) -> None:
     """Download selected material."""
-    if not mock:
-        typer.echo("TODO: real API mode is not implemented yet. Use --mock for now.")
-        raise typer.Exit(code=1)
+    if mock:
+        run_mock_download()
+        return
 
-    run_mock_download()
+    run_api_download()
+
 
 @app.command()
 def courses(
@@ -90,6 +92,7 @@ def auth_status() -> None:
     """Show authentication status without printing secrets."""
     show_auth_status()
 
+
 @license_app.command("activate")
 def license_activate() -> None:
     """Activate license."""
@@ -106,6 +109,7 @@ def license_status() -> None:
 def license_clear() -> None:
     """Clear saved license."""
     clear_license_interactive()
+
 
 @config_app.command("show")
 def config_show() -> None:
@@ -130,6 +134,7 @@ def config_reset() -> None:
     """Reset config."""
     reset_config_interactive()
 
+
 @auth_app.command("import")
 def auth_import() -> None:
     """Import Cookie header."""
@@ -140,6 +145,12 @@ def auth_import() -> None:
 def auth_clear() -> None:
     """Clear saved authentication data."""
     clear_auth_interactive()
+
+
+@auth_app.command("login")
+def auth_login() -> None:
+    """Login to MOOCs with INIAD ID/password."""
+    login_interactive()
 
 
 if __name__ == "__main__":

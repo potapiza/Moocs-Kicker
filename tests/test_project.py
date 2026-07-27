@@ -1,5 +1,8 @@
+from pathlib import Path
+
 from typer.testing import CliRunner
 
+from moocs_cli import store
 from moocs_cli.main import app
 
 
@@ -10,7 +13,8 @@ def test_version() -> None:
     assert "0.1.0" in result.stdout
 
 
-def test_auth_status_placeholder() -> None:
+def test_auth_status_placeholder(monkeypatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(store, "get_session_file", lambda: tmp_path / "session.json")
     runner = CliRunner()
     result = runner.invoke(app, ["auth", "status"])
 

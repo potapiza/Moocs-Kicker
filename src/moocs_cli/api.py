@@ -6,17 +6,19 @@ Fill TODO endpoint paths only after confirming them in DevTools Network tab.
 
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
+
 import httpx
 from bs4 import BeautifulSoup
 
-
-from moocs_cli.auth import load_cookies
+from moocs_cli.auth import has_cookies, load_httpx_cookies
+from moocs_cli.errors import AuthenticationRequiredError, MoocsCliError, NetworkError
 from moocs_cli.models import Course, Lecture, Page, Slide
 
 BASE_URL = "https://moocs.iniad.org"
 
 
-class MoocsApiError(RuntimeError):
+class MoocsApiError(MoocsCliError):
     """MOOCs API error."""
 
 
@@ -28,20 +30,24 @@ class MoocsApiClient:
         if not base_url:
             raise MoocsApiError("MOOCs API base URL is not configured.")
 
+        if not has_cookies():
+            raise AuthenticationRequiredError(
+                "MOOCsにログインしていません。先に `moocs auth login` を実行してください。"
+            )
+
         self.base_url = base_url.rstrip("/")
+        self.base_host = urlparse(self.base_url).hostname
+
         self.client = httpx.Client(
             base_url=self.base_url,
             timeout=timeout,
             follow_redirects=True,
             headers={
-                "User-Agent": "moocs-cli/0.1.0",
+                "User-Agent": "Mozilla/5.0 moocs-cli/0.1.0",
                 "Accept": "application/json, text/html;q=0.9, */*;q=0.8",
             },
+            cookies=load_httpx_cookies(),
         )
-
-        cookies = load_cookies()
-        if cookies:
-            self.client.cookies.update(cookies)
 
     def close(self) -> None:
         """Close HTTP client."""
@@ -57,43 +63,30 @@ class MoocsApiClient:
 
     def _get_json(self, path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
         """GET JSON from API."""
-        response = self.client.get(path, params=params)
-        response.raise_for_status()
+        response = self._request(path, params=params)
 
-        data = response.json()
+        try:
+            data = response.json()
+        except ValueError as error:
+            raise MoocsApiError("MOOCsから不正なJSON応答を受信しました。") from error
 
         if not isinstance(data, dict):
             raise MoocsApiError("API response must be a JSON object.")
 
         return data
 
-    def _download_file(self, url: str, destination: Path) -> Path:
-        """Download file with streaming."""
-        destination.parent.mkdir(parents=True, exist_ok=True)
-
-        with self.client.stream("GET", url) as response:
-            response.raise_for_status()
-
-            with destination.open("wb") as file:
-                for chunk in response.iter_bytes():
-                    if chunk:
-                        file.write(chunk)
-
-        return destination
-
     def get_years(self) -> list[int]:
-        """Get available years."""
-        raise NotImplementedError(
-            "TODO: Confirm years endpoint URL, method, params, and response shape."
-        )
+        """Get available years.
 
-    def get_pages(self, year: int, course_id: str, lecture_id: str) -> list[Page]:
-        """Get pages for a lecture."""
-        raise NotImplementedError(
-            "TODO: Confirm pages endpoint URL, method, params, and response shape."
-        )
+        TODO: Parse available years from /courses if needed.
+        """
+        return [2026, 2025]
 
     def get_slides(self, page: Page) -> list[Slide]:
+        """Get Google Slides embedded in a page."""
+        if page.slug is None:
+            raise MoocsApiError("Page URL is missing.")
+
         html = self._get_html(page.slug)
         soup = BeautifulSoup(html, "html.parser")
 
@@ -107,27 +100,75 @@ class MoocsApiClient:
 
             slides.append(
                 Slide(
-                    id=src.split("/")[-2],
+                    id=_slide_id_from_url(src),
                     title=page.title,
                     page_id=page.id,
                     url=src,
+                    content_type="text/html",
                 )
             )
 
         return slides
 
     def download_slide(self, slide: Slide, destination: Path) -> Path:
-        """Download a selected slide."""
-        if slide.url is None:
-            raise MoocsApiError("Slide URL is missing.")
+        """Download a selected slide with an isolated Google client."""
+        with GoogleSlidesClient() as google_client:
+            return google_client.download_slide(slide, destination)
 
-        return self._download_file(slide.url, destination)
-    
+    def _request(
+        self,
+        path: str,
+        params: dict[str, Any] | None = None,
+    ) -> httpx.Response:
+        """Request a MOOCs resource and convert expected failures."""
+        try:
+            response = self.client.get(path, params=params)
+        except httpx.TimeoutException as error:
+            raise NetworkError("MOOCsへの接続がタイムアウトしました。") from error
+        except httpx.RequestError as error:
+            raise NetworkError("MOOCsとの通信に失敗しました。接続を確認してください。") from error
+
+        if response.status_code in {401, 403}:
+            raise AuthenticationRequiredError(
+                "MOOCsのログインが必要です。保存済みCookieが期限切れの可能性があります。"
+            )
+
+        try:
+            response.raise_for_status()
+        except httpx.HTTPStatusError as error:
+            raise MoocsApiError(
+                f"MOOCsからエラー応答を受信しました（HTTP {response.status_code}）。"
+            ) from error
+
+        if self._is_login_response(response):
+            raise AuthenticationRequiredError(
+                "MOOCsのログイン状態を確認できませんでした。再ログインしてください。"
+            )
+
+        return response
+
+    def _is_login_response(self, response: httpx.Response) -> bool:
+        """Return whether a protected request ended at a login page."""
+        response_host = response.url.host
+        response_path = response.url.path.lower()
+
+        if response_host != self.base_host:
+            return True
+
+        if response_path.startswith("/auth/"):
+            return True
+
+        content_type = response.headers.get("content-type", "").lower()
+        if "html" not in content_type:
+            return False
+
+        soup = BeautifulSoup(response.text, "html.parser")
+        return soup.select_one("form.form-signin") is not None
+
     def _get_html(self, path: str) -> str:
-        response = self.client.get(path)
-        response.raise_for_status()
+        response = self._request(path)
         return response.text
-    
+
     def get_courses(self, year: int) -> list[Course]:
         html = self._get_html(f"/courses/{year}")
         soup = BeautifulSoup(html, "html.parser")
@@ -159,7 +200,7 @@ class MoocsApiClient:
             )
 
         return courses
-    
+
     def get_lectures(self, year: int, course_id: str) -> list[Lecture]:
         html = self._get_html(f"/courses/{year}/{course_id}")
         soup = BeautifulSoup(html, "html.parser")
@@ -190,8 +231,7 @@ class MoocsApiClient:
             )
 
         return lectures
-    
-    
+
     def get_pages(self, year: int, course_id: str, lecture_id: str) -> list[Page]:
         """Get pages for a lecture."""
         html = self._get_html(f"/courses/{year}/{course_id}/{lecture_id}")
@@ -225,7 +265,60 @@ class MoocsApiClient:
             )
 
         return _unique_pages(pages)
-    
+
+
+class GoogleSlidesClient:
+    """Google Slides client that never receives MOOCs cookies."""
+
+    def __init__(self, timeout: float = 20.0) -> None:
+        self.client = httpx.Client(
+            timeout=timeout,
+            follow_redirects=True,
+            headers={"User-Agent": "Mozilla/5.0 moocs-cli/0.1.0"},
+        )
+
+    def close(self) -> None:
+        """Close HTTP client."""
+        self.client.close()
+
+    def __enter__(self) -> "GoogleSlidesClient":
+        """Enter context manager."""
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        """Exit context manager."""
+        self.close()
+
+    def download_slide(self, slide: Slide, destination: Path) -> Path:
+        """Download an authorized Google Slides resource without MOOCs cookies."""
+        if slide.url is None:
+            raise MoocsApiError("Google Slides URLがありません。")
+
+        if urlparse(slide.url).hostname != "docs.google.com":
+            raise MoocsApiError("許可されていないGoogle Slides URLです。")
+
+        destination.parent.mkdir(parents=True, exist_ok=True)
+
+        try:
+            with self.client.stream("GET", slide.url) as response:
+                response.raise_for_status()
+
+                with destination.open("wb") as file:
+                    for chunk in response.iter_bytes():
+                        if chunk:
+                            file.write(chunk)
+        except httpx.TimeoutException as error:
+            raise NetworkError("Google Slidesへの接続がタイムアウトしました。") from error
+        except httpx.HTTPStatusError as error:
+            raise MoocsApiError(
+                f"Google Slidesからエラー応答を受信しました（HTTP {error.response.status_code}）。"
+            ) from error
+        except httpx.RequestError as error:
+            raise NetworkError("Google Slidesとの通信に失敗しました。") from error
+
+        return destination
+
+
 def _page_order(page_id: str) -> int | None:
     """Return page order if page id is numeric."""
     if page_id.isdigit():
@@ -249,3 +342,13 @@ def _unique_pages(pages: list[Page]) -> list[Page]:
         unique.append(page)
 
     return unique
+
+
+def _slide_id_from_url(url: str) -> str:
+    """Return stable slide id from Google Slides URL."""
+    parts = [part for part in url.split("/") if part]
+
+    if len(parts) >= 2:
+        return parts[-2]
+
+    return "google-slide"

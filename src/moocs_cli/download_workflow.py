@@ -5,7 +5,9 @@ from pathlib import Path
 from rich.console import Console
 
 from moocs_cli import browser, downloader, mock_data
+from moocs_cli.api import MoocsApiClient
 from moocs_cli.config import load_config
+from moocs_cli.errors import MoocsCliError
 from moocs_cli.license import require_valid_license
 
 console = Console()
@@ -30,6 +32,47 @@ def run_mock_download() -> Path:
 
     console.print()
     console.print(f"[bold]保存先:[/bold] {saved_path}")
-    console.print("[green]Mockモードのため、実ネットワーク通信は行わずダミーファイルを作成しました。[/green]")
+    console.print(
+        "[green]Mockモードのため、実ネットワーク通信は行わずダミーファイルを作成しました。[/green]"
+    )
 
     return saved_path
+
+
+def run_api_download() -> Path | None:
+    """Run real MOOCs download workflow.
+
+    For now, this only resolves and displays Google Slides URLs.
+    PDF generation is intentionally not implemented yet.
+    """
+    try:
+        return _run_api_download()
+    except MoocsCliError as error:
+        console.print(f"[red]{error}[/red]")
+        return None
+
+
+def _run_api_download() -> Path | None:
+    """Run the API workflow, allowing user-facing errors to bubble up."""
+    require_valid_license()
+
+    with MoocsApiClient() as client:
+        year = browser.select_year(client.get_years())
+        course = browser.select_course(client.get_courses(year))
+        lecture = browser.select_lecture(client.get_lectures(year, course.id))
+        page = browser.select_page(client.get_pages(year, course.id, lecture.id))
+        slides = client.get_slides(page)
+
+    if not slides:
+        console.print("[yellow]このページにGoogle Slidesは見つかりませんでした。[/yellow]")
+        return None
+
+    slide = browser.select_slide(slides)
+
+    console.print()
+    console.print("[bold green]Google Slides URL:[/bold green]")
+    console.print(slide.url or "-")
+    console.print()
+    console.print("[yellow]PDF保存はまだ未実装です。次の段階で追加します。[/yellow]")
+
+    return None

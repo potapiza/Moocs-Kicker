@@ -2,6 +2,10 @@
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from http.cookiejar import Cookie, CookieJar
+
+import httpx
+from bs4 import BeautifulSoup
 
 from moocs_cli import store
 
@@ -43,10 +47,32 @@ def parse_cookie_header(cookie_header: str) -> dict[str, str]:
     return cookies
 
 
-def save_cookies(cookies: dict[str, str]) -> None:
-    """Save cookies without printing them."""
+def save_cookies(cookies: dict[str, str] | CookieJar) -> None:
+    """Save cookies in the canonical domain/path-aware record format."""
+    if isinstance(cookies, CookieJar):
+        cookie_records = [
+            {
+                "name": cookie.name,
+                "value": cookie.value,
+                "domain": cookie.domain,
+                "path": cookie.path,
+            }
+            for cookie in cookies
+            if isinstance(cookie.value, str)
+        ]
+    else:
+        cookie_records = [
+            {
+                "name": name,
+                "value": value,
+                "domain": "moocs.iniad.org",
+                "path": "/",
+            }
+            for name, value in cookies.items()
+        ]
+
     data = {
-        "cookies": cookies,
+        "cookies": cookie_records,
         "saved_at": datetime.now(UTC).isoformat(),
     }
 
@@ -72,14 +98,85 @@ def import_cookie_header(cookie_header: str) -> AuthStatus:
 
 
 def load_cookies() -> dict[str, str]:
-    """Load saved cookies."""
+    """Load cookies as a name/value mapping for backwards compatibility."""
+    return {record["name"]: record["value"] for record in load_cookie_records()}
+
+
+def load_cookie_records() -> list[dict[str, str]]:
+    """Load canonical records, accepting legacy mappings and raw headers."""
     data = store.load_json(store.get_session_file())
     cookies = data.get("cookies")
 
-    if not isinstance(cookies, dict):
-        return {}
+    records: list[dict[str, str]] = []
 
-    return {str(key): str(value) for key, value in cookies.items()}
+    if isinstance(cookies, list):
+        for item in cookies:
+            if not isinstance(item, dict):
+                continue
+
+            name = item.get("name")
+            value = item.get("value")
+            domain = item.get("domain")
+            path = item.get("path", "/")
+
+            if not all(isinstance(value, str) for value in [name, value, domain, path]):
+                continue
+
+            if not name or not domain or not path:
+                continue
+
+            records.append(
+                {
+                    "name": name,
+                    "value": value,
+                    "domain": domain,
+                    "path": path,
+                }
+            )
+
+        return records
+
+    if isinstance(cookies, dict):
+        return [
+            {
+                "name": str(name),
+                "value": str(value),
+                "domain": "moocs.iniad.org",
+                "path": "/",
+            }
+            for name, value in cookies.items()
+            if str(name)
+        ]
+
+    cookie_header = data.get("cookie_header")
+
+    if isinstance(cookie_header, str):
+        return [
+            {
+                "name": name,
+                "value": value,
+                "domain": "moocs.iniad.org",
+                "path": "/",
+            }
+            for name, value in parse_cookie_header(cookie_header).items()
+        ]
+
+    return records
+
+
+def load_httpx_cookies() -> httpx.Cookies:
+    """Build a domain-scoped HTTPX cookie jar from saved records."""
+    cookies = httpx.Cookies()
+
+    for record in load_cookie_records():
+        cookies.set(
+            record["name"],
+            record["value"],
+            domain=record["domain"],
+            path=record["path"],
+        )
+
+    return cookies
 
 
 def clear_auth() -> None:
@@ -90,23 +187,134 @@ def clear_auth() -> None:
 def get_auth_status() -> AuthStatus:
     """Return auth status without exposing cookie values."""
     data = store.load_json(store.get_session_file())
-
-    cookies = data.get("cookies")
+    cookies = load_cookie_records()
     saved_at = data.get("saved_at")
 
-    if not isinstance(cookies, dict) or not cookies:
+    if cookies:
         return AuthStatus(
-            configured=False,
-            message="Cookieは未設定です。",
+            configured=True,
+            message=f"Cookieは設定済みです。保存済みCookie数: {len(cookies)}",
+            saved_at=str(saved_at) if saved_at else None,
         )
 
     return AuthStatus(
-        configured=True,
-        message=f"Cookieは設定済みです。保存済みCookie数: {len(cookies)}",
-        saved_at=str(saved_at) if saved_at else None,
+        configured=False,
+        message="Cookieは未設定です。",
     )
 
 
 def has_cookies() -> bool:
     """Return True if cookies are configured."""
-    return bool(load_cookies())
+    return bool(load_cookie_records())
+
+
+MOOCS_BASE_URL = "https://moocs.iniad.org"
+
+
+class AuthError(RuntimeError):
+    """Authentication error."""
+
+
+def login_with_password(username: str, password: str) -> AuthStatus:
+    """Login to MOOCs with INIAD ID/password.
+
+    Password is never saved.
+    """
+    with httpx.Client(
+        base_url=MOOCS_BASE_URL,
+        follow_redirects=True,
+        timeout=20.0,
+        headers={
+            "User-Agent": "Mozilla/5.0 moocs-cli/0.1.0",
+        },
+    ) as client:
+        response = client.get("/auth/iniad")
+        response.raise_for_status()
+
+        soup = BeautifulSoup(response.text, "html.parser")
+        form = soup.select_one("form.form-signin")
+
+        if form is None:
+            raise AuthError("ログインフォームが見つかりませんでした。")
+
+        action = form.get("action")
+
+        if not isinstance(action, str) or not action:
+            raise AuthError("ログインフォームの送信先が見つかりませんでした。")
+
+        login_response = client.post(
+            action,
+            data={
+                "username": username,
+                "password": password,
+            },
+        )
+        login_response.raise_for_status()
+
+        account_response = client.get("/account")
+        account_response.raise_for_status()
+
+        account_html = account_response.text.lower()
+
+        if (
+            "form-signin" in account_html
+            or "/auth/iniad" in account_html
+            or "signin" in account_html
+        ):
+            raise AuthError("ログインに失敗しました。MOOCs側で未ログイン扱いです。")
+
+        if account_response.url.path != "/account":
+            raise AuthError("ログインに失敗しました。IDまたはパスワードを確認してください。")
+
+        courses_response = client.get("/courses/2026")
+        courses_response.raise_for_status()
+
+        moocs_cookies = [
+            cookie
+            for cookie in client.cookies.jar
+            if _cookie_applies_to_host(cookie.domain, "moocs.iniad.org")
+        ]
+
+        if not moocs_cookies:
+            raise AuthError("ログインCookieを取得できませんでした。")
+
+        save_cookies(_cookie_jar_from_records(moocs_cookies))
+
+        return AuthStatus(
+            configured=True,
+            message="MOOCsログインに成功しました。",
+        )
+
+
+def save_cookie_header(cookie_header: str) -> None:
+    """Parse and save a raw header in the canonical record format."""
+    save_cookies(parse_cookie_header(cookie_header))
+
+
+def load_cookie_header() -> str | None:
+    """Return a Cookie header assembled from any supported saved format."""
+    records = load_cookie_records()
+
+    if not records:
+        return None
+
+    return "; ".join(f"{record['name']}={record['value']}" for record in records)
+
+
+def _cookie_applies_to_host(domain: str, host: str) -> bool:
+    """Return whether a cookie domain applies to a host."""
+    normalized_domain = domain.lstrip(".").lower()
+    normalized_host = host.lower()
+    return normalized_host == normalized_domain or normalized_host.endswith(
+        f".{normalized_domain}"
+    )
+
+
+def _cookie_jar_from_records(cookies: list[Cookie]) -> CookieJar:
+    """Copy selected Cookie objects into a CookieJar."""
+    jar = CookieJar()
+
+    for cookie in cookies:
+        jar.set_cookie(cookie)
+
+    return jar

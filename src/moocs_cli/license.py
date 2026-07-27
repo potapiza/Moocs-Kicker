@@ -12,7 +12,9 @@ from moocs_cli import store
 DEV_KEY = "MOOCS-DEV-KEY"
 TRIAL_KEY = "MOOCS-TRIAL-KEY"
 
-REMOTE_LICENSE_URL = "https://raw.githubusercontent.com/potapiza/moocs-license-server/refs/heads/main/licenses.json"
+REMOTE_LICENSE_URL = (
+    "https://raw.githubusercontent.com/potapiza/moocs-license-server/refs/heads/main/licenses.json"
+)
 
 
 @dataclass(frozen=True)
