@@ -1,5 +1,6 @@
 """CLI entrypoint."""
 
+from pathlib import Path
 from typing import Annotated
 
 import typer
@@ -19,6 +20,11 @@ from moocs_cli.config_workflow import (
 )
 from moocs_cli.courses_workflow import show_mock_courses
 from moocs_cli.download_workflow import run_api_download, run_mock_download
+from moocs_cli.google_auth_workflow import (
+    clear_google_auth_file,
+    import_google_auth_file,
+    show_google_auth_status,
+)
 from moocs_cli.license_workflow import (
     activate_license_interactive,
     clear_license_interactive,
@@ -33,6 +39,8 @@ license_app = typer.Typer(help="License commands")
 app.add_typer(license_app, name="license")
 config_app = typer.Typer(help="Config commands")
 app.add_typer(config_app, name="config")
+google_auth_app = typer.Typer(help="Google Slides authentication commands")
+app.add_typer(google_auth_app, name="google-auth")
 
 
 def version_callback(value: bool) -> None:
@@ -151,6 +159,29 @@ def auth_clear() -> None:
 def auth_login() -> None:
     """Login to MOOCs with INIAD ID/password."""
     login_interactive()
+
+
+@google_auth_app.command("status")
+def google_auth_status() -> None:
+    """Show Google session status without secrets."""
+    show_google_auth_status()
+
+
+@google_auth_app.command("import")
+def google_auth_import(
+    cookie_file: Annotated[
+        Path,
+        typer.Argument(help="JSON or Netscape Cookie file."),
+    ],
+) -> None:
+    """Import a Google-only cookie file."""
+    import_google_auth_file(cookie_file)
+
+
+@google_auth_app.command("clear")
+def google_auth_clear() -> None:
+    """Clear only the saved Google session."""
+    clear_google_auth_file()
 
 
 if __name__ == "__main__":

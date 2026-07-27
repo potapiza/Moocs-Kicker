@@ -68,7 +68,12 @@ def test_moocs_cookies_are_domain_scoped(session_file: Path) -> None:
     assert "cookie" not in google_request.headers
 
 
-def test_google_client_starts_without_moocs_cookies() -> None:
+def test_google_client_starts_without_moocs_cookies(monkeypatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(
+        store,
+        "get_google_session_file",
+        lambda: tmp_path / "google" / "session.json",
+    )
     with GoogleSlidesClient() as client:
         request = client.client.build_request(
             "GET",

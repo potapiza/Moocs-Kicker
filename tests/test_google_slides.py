@@ -3,7 +3,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from moocs_cli import download_workflow
+from moocs_cli import download_workflow, store
 from moocs_cli.api import GoogleSlidesClient, is_google_slides_embed_url
 from moocs_cli.errors import (
     GoogleSlidesAuthenticationRequiredError,
@@ -14,6 +14,15 @@ from moocs_cli.models import Slide
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
 EMBED_URL = "https://docs.google.com/presentation/d/e/2PACX-fixture/embed?start=false"
+
+
+@pytest.fixture(autouse=True)
+def isolated_google_session(monkeypatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(
+        store,
+        "get_google_session_file",
+        lambda: tmp_path / "google" / "session.json",
+    )
 
 
 def make_slide(url: str = EMBED_URL) -> Slide:

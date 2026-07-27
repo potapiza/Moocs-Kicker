@@ -38,6 +38,11 @@ def get_session_file() -> Path:
     return ensure_data_dir() / "session.json"
 
 
+def get_google_session_file() -> Path:
+    """Return the Google-only session file path."""
+    return ensure_data_dir() / "google" / "session.json"
+
+
 def load_json(path: Path) -> dict[str, Any]:
     """Load JSON data from a file.
 

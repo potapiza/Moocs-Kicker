@@ -16,6 +16,8 @@ downloads/
 *.cookies
 session.json
 cookies.json
+google/session.json
+google/.session.*.tmp
 
 # application local data
 license.json
@@ -25,4 +27,3 @@ shell_history.txt
 # IDE
 .vscode/
 .idea/
-

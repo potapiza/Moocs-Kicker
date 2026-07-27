@@ -164,8 +164,8 @@ def load_cookie_records() -> list[dict[str, str]]:
     return records
 
 
-def load_httpx_cookies() -> httpx.Cookies:
-    """Build a domain-scoped HTTPX cookie jar from saved records."""
+def load_moocs_cookies() -> httpx.Cookies:
+    """Build a MOOCs-only domain-scoped HTTPX cookie jar."""
     cookies = httpx.Cookies()
 
     for record in load_cookie_records():
@@ -177,6 +177,11 @@ def load_httpx_cookies() -> httpx.Cookies:
         )
 
     return cookies
+
+
+def load_httpx_cookies() -> httpx.Cookies:
+    """Return MOOCs cookies under the legacy helper name."""
+    return load_moocs_cookies()
 
 
 def clear_auth() -> None:

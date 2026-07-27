@@ -12,7 +12,7 @@ from urllib.parse import urlparse
 import httpx
 from bs4 import BeautifulSoup
 
-from moocs_cli.auth import has_cookies, load_httpx_cookies
+from moocs_cli.auth import has_cookies, load_moocs_cookies
 from moocs_cli.errors import (
     AuthenticationRequiredError,
     GoogleSlidesAuthenticationRequiredError,
@@ -21,6 +21,7 @@ from moocs_cli.errors import (
     NetworkError,
     SvgNotFoundError,
 )
+from moocs_cli.google_auth import load_google_cookies
 from moocs_cli.models import Course, Lecture, Page, Slide
 
 BASE_URL = "https://moocs.iniad.org"
@@ -57,7 +58,7 @@ class MoocsApiClient:
                 "User-Agent": "Mozilla/5.0 moocs-cli/0.1.0",
                 "Accept": "application/json, text/html;q=0.9, */*;q=0.8",
             },
-            cookies=load_httpx_cookies(),
+            cookies=load_moocs_cookies(),
         )
 
     def close(self) -> None:
@@ -289,7 +290,7 @@ class GoogleSlidesClient:
             timeout=timeout,
             follow_redirects=False,
             headers={"User-Agent": "Mozilla/5.0 moocs-cli/0.1.0"},
-            cookies=httpx.Cookies(),
+            cookies=load_google_cookies(),
         )
 
     def close(self) -> None:
