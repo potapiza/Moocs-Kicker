@@ -3,8 +3,13 @@ from pathlib import Path
 import httpx
 import pytest
 
+from moocs_cli import download_workflow
 from moocs_cli.api import GoogleSlidesClient, is_google_slides_embed_url
-from moocs_cli.errors import GoogleSlidesError, SvgNotFoundError
+from moocs_cli.errors import (
+    GoogleSlidesAuthenticationRequiredError,
+    GoogleSlidesError,
+    SvgNotFoundError,
+)
 from moocs_cli.models import Slide
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
@@ -104,3 +109,55 @@ def test_get_embed_html_rejects_non_embed_url_before_request() -> None:
         pytest.raises(GoogleSlidesError, match="許可されていない"),
     ):
         client.get_embed_html(make_slide("https://docs.google.com/presentation/d/example/edit"))
+
+
+def test_google_401_stops_before_svg_parsing(monkeypatch) -> None:
+    svg_parser_called = False
+
+    def unauthorized_response(request: httpx.Request) -> httpx.Response:
+        assert "cookie" not in request.headers
+        return httpx.Response(
+            401,
+            request=request,
+            headers={"content-type": "text/html; charset=utf-8"},
+            text="<svg>This body must not be parsed.</svg>",
+        )
+
+    def record_svg_parser_call(_: str) -> list[str]:
+        nonlocal svg_parser_called
+        svg_parser_called = True
+        return []
+
+    client = GoogleSlidesClient()
+    client.client.close()
+    client.client = httpx.Client(
+        follow_redirects=False,
+        transport=httpx.MockTransport(unauthorized_response),
+    )
+    monkeypatch.setattr(client, "extract_inline_svgs", record_svg_parser_call)
+
+    try:
+        with pytest.raises(
+            GoogleSlidesAuthenticationRequiredError,
+            match="Google Slidesの認証が必要です",
+        ):
+            client.get_inline_svgs(make_slide())
+    finally:
+        client.close()
+
+    assert not svg_parser_called
+
+
+def test_google_authentication_error_is_user_facing(monkeypatch, capsys) -> None:
+    def fail_workflow() -> None:
+        raise GoogleSlidesAuthenticationRequiredError(
+            "Google Slidesの認証が必要です。Googleログイン対応はまだ未実装です。"
+        )
+
+    monkeypatch.setattr(download_workflow, "_run_api_download", fail_workflow)
+
+    assert download_workflow.run_api_download() is None
+
+    output = capsys.readouterr().out
+    assert "Google Slidesの認証が必要です" in output
+    assert "Traceback" not in output

@@ -21,5 +21,9 @@ class GoogleSlidesError(MoocsCliError):
     """Raised when a Google Slides embed resource is invalid or unavailable."""
 
 
+class GoogleSlidesAuthenticationRequiredError(GoogleSlidesError):
+    """Raised when Google Slides requires a separate Google login."""
+
+
 class SvgNotFoundError(GoogleSlidesError):
     """Raised when an embed document contains no inline SVG elements."""

@@ -15,6 +15,7 @@ from bs4 import BeautifulSoup
 from moocs_cli.auth import has_cookies, load_httpx_cookies
 from moocs_cli.errors import (
     AuthenticationRequiredError,
+    GoogleSlidesAuthenticationRequiredError,
     GoogleSlidesError,
     MoocsCliError,
     NetworkError,
@@ -288,6 +289,7 @@ class GoogleSlidesClient:
             timeout=timeout,
             follow_redirects=False,
             headers={"User-Agent": "Mozilla/5.0 moocs-cli/0.1.0"},
+            cookies=httpx.Cookies(),
         )
 
     def close(self) -> None:
@@ -310,7 +312,7 @@ class GoogleSlidesClient:
 
         try:
             with self.client.stream("GET", embed_url) as response:
-                response.raise_for_status()
+                _raise_for_google_status(response)
 
                 with destination.open("wb") as file:
                     for chunk in response.iter_bytes():
@@ -318,10 +320,6 @@ class GoogleSlidesClient:
                             file.write(chunk)
         except httpx.TimeoutException as error:
             raise NetworkError("Google Slidesへの接続がタイムアウトしました。") from error
-        except httpx.HTTPStatusError as error:
-            raise GoogleSlidesError(
-                f"Google Slidesからエラー応答を受信しました（HTTP {error.response.status_code}）。"
-            ) from error
         except httpx.RequestError as error:
             raise NetworkError("Google Slidesとの通信に失敗しました。") from error
 
@@ -338,12 +336,7 @@ class GoogleSlidesClient:
         except httpx.RequestError as error:
             raise NetworkError("Google Slidesとの通信に失敗しました。") from error
 
-        try:
-            response.raise_for_status()
-        except httpx.HTTPStatusError as error:
-            raise GoogleSlidesError(
-                f"Google Slidesからエラー応答を受信しました（HTTP {response.status_code}）。"
-            ) from error
+        _raise_for_google_status(response)
 
         if not is_google_slides_embed_url(str(response.url)):
             raise GoogleSlidesError(
@@ -436,3 +429,18 @@ def _require_google_slides_embed_url(slide: Slide) -> str:
         raise GoogleSlidesError("許可されていないGoogle Slides embed URLです。")
 
     return slide.url
+
+
+def _raise_for_google_status(response: httpx.Response) -> None:
+    """Convert Google HTTP errors before response content is inspected."""
+    if response.status_code == 401:
+        raise GoogleSlidesAuthenticationRequiredError(
+            "Google Slidesの認証が必要です。Googleログイン対応はまだ未実装です。"
+        )
+
+    try:
+        response.raise_for_status()
+    except httpx.HTTPStatusError as error:
+        raise GoogleSlidesError(
+            f"Google Slidesからエラー応答を受信しました（HTTP {response.status_code}）。"
+        ) from error
