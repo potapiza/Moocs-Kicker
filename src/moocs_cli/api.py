@@ -4,6 +4,7 @@ Real endpoint URLs are intentionally not guessed.
 Fill TODO endpoint paths only after confirming them in DevTools Network tab.
 """
 
+import re
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -12,10 +13,19 @@ import httpx
 from bs4 import BeautifulSoup
 
 from moocs_cli.auth import has_cookies, load_httpx_cookies
-from moocs_cli.errors import AuthenticationRequiredError, MoocsCliError, NetworkError
+from moocs_cli.errors import (
+    AuthenticationRequiredError,
+    GoogleSlidesError,
+    MoocsCliError,
+    NetworkError,
+    SvgNotFoundError,
+)
 from moocs_cli.models import Course, Lecture, Page, Slide
 
 BASE_URL = "https://moocs.iniad.org"
+GOOGLE_SLIDES_EMBED_PATH = re.compile(
+    r"^/presentation/d/(?:e/)?[A-Za-z0-9_-]+/embed/?$"
+)
 
 
 class MoocsApiError(MoocsCliError):
@@ -96,6 +106,9 @@ class MoocsApiClient:
             src = iframe.get("src")
 
             if not isinstance(src, str):
+                continue
+
+            if not is_google_slides_embed_url(src):
                 continue
 
             slides.append(
@@ -273,7 +286,7 @@ class GoogleSlidesClient:
     def __init__(self, timeout: float = 20.0) -> None:
         self.client = httpx.Client(
             timeout=timeout,
-            follow_redirects=True,
+            follow_redirects=False,
             headers={"User-Agent": "Mozilla/5.0 moocs-cli/0.1.0"},
         )
 
@@ -291,16 +304,12 @@ class GoogleSlidesClient:
 
     def download_slide(self, slide: Slide, destination: Path) -> Path:
         """Download an authorized Google Slides resource without MOOCs cookies."""
-        if slide.url is None:
-            raise MoocsApiError("Google Slides URLがありません。")
-
-        if urlparse(slide.url).hostname != "docs.google.com":
-            raise MoocsApiError("許可されていないGoogle Slides URLです。")
+        embed_url = _require_google_slides_embed_url(slide)
 
         destination.parent.mkdir(parents=True, exist_ok=True)
 
         try:
-            with self.client.stream("GET", slide.url) as response:
+            with self.client.stream("GET", embed_url) as response:
                 response.raise_for_status()
 
                 with destination.open("wb") as file:
@@ -310,13 +319,58 @@ class GoogleSlidesClient:
         except httpx.TimeoutException as error:
             raise NetworkError("Google Slidesへの接続がタイムアウトしました。") from error
         except httpx.HTTPStatusError as error:
-            raise MoocsApiError(
+            raise GoogleSlidesError(
                 f"Google Slidesからエラー応答を受信しました（HTTP {error.response.status_code}）。"
             ) from error
         except httpx.RequestError as error:
             raise NetworkError("Google Slidesとの通信に失敗しました。") from error
 
         return destination
+
+    def get_embed_html(self, slide: Slide) -> str:
+        """Get HTML from an authorized, canonical Google Slides embed URL."""
+        embed_url = _require_google_slides_embed_url(slide)
+
+        try:
+            response = self.client.get(embed_url)
+        except httpx.TimeoutException as error:
+            raise NetworkError("Google Slidesへの接続がタイムアウトしました。") from error
+        except httpx.RequestError as error:
+            raise NetworkError("Google Slidesとの通信に失敗しました。") from error
+
+        try:
+            response.raise_for_status()
+        except httpx.HTTPStatusError as error:
+            raise GoogleSlidesError(
+                f"Google Slidesからエラー応答を受信しました（HTTP {response.status_code}）。"
+            ) from error
+
+        if not is_google_slides_embed_url(str(response.url)):
+            raise GoogleSlidesError(
+                "Google Slides embed URL以外へリダイレクトされたため取得を中止しました。"
+            )
+
+        content_type = response.headers.get("content-type", "").lower()
+        if "text/html" not in content_type and "application/xhtml+xml" not in content_type:
+            raise GoogleSlidesError("Google SlidesからHTML以外の応答を受信しました。")
+
+        return response.text
+
+    def extract_inline_svgs(self, html: str) -> list[str]:
+        """Extract inline SVG markup without fetching referenced resources."""
+        soup = BeautifulSoup(html, "html.parser")
+        svg_elements = [str(svg) for svg in soup.find_all("svg")]
+
+        if not svg_elements:
+            raise SvgNotFoundError(
+                "Google Slidesのembed HTMLにinline SVGが見つかりませんでした。"
+            )
+
+        return svg_elements
+
+    def get_inline_svgs(self, slide: Slide) -> list[str]:
+        """Get embed HTML and extract its inline SVG elements."""
+        return self.extract_inline_svgs(self.get_embed_html(slide))
 
 
 def _page_order(page_id: str) -> int | None:
@@ -352,3 +406,33 @@ def _slide_id_from_url(url: str) -> str:
         return parts[-2]
 
     return "google-slide"
+
+
+def is_google_slides_embed_url(url: str) -> bool:
+    """Return whether a URL is a canonical Google Slides embed URL."""
+    try:
+        parsed = urlparse(url)
+        port = parsed.port
+    except ValueError:
+        return False
+
+    return (
+        parsed.scheme == "https"
+        and parsed.hostname == "docs.google.com"
+        and port is None
+        and parsed.username is None
+        and parsed.password is None
+        and not parsed.fragment
+        and GOOGLE_SLIDES_EMBED_PATH.fullmatch(parsed.path) is not None
+    )
+
+
+def _require_google_slides_embed_url(slide: Slide) -> str:
+    """Return a validated embed URL from a slide."""
+    if slide.url is None:
+        raise GoogleSlidesError("Google Slides embed URLがありません。")
+
+    if not is_google_slides_embed_url(slide.url):
+        raise GoogleSlidesError("許可されていないGoogle Slides embed URLです。")
+
+    return slide.url

@@ -15,3 +15,11 @@ class EmptySelectionError(MoocsCliError):
 
 class NetworkError(MoocsCliError):
     """Raised when a remote service cannot be reached normally."""
+
+
+class GoogleSlidesError(MoocsCliError):
+    """Raised when a Google Slides embed resource is invalid or unavailable."""
+
+
+class SvgNotFoundError(GoogleSlidesError):
+    """Raised when an embed document contains no inline SVG elements."""

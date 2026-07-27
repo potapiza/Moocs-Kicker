@@ -5,7 +5,7 @@ from pathlib import Path
 from rich.console import Console
 
 from moocs_cli import browser, downloader, mock_data
-from moocs_cli.api import MoocsApiClient
+from moocs_cli.api import GoogleSlidesClient, MoocsApiClient
 from moocs_cli.config import load_config
 from moocs_cli.errors import MoocsCliError
 from moocs_cli.license import require_valid_license
@@ -69,10 +69,13 @@ def _run_api_download() -> Path | None:
 
     slide = browser.select_slide(slides)
 
+    with GoogleSlidesClient() as google_client:
+        svg_elements = google_client.get_inline_svgs(slide)
+
     console.print()
-    console.print("[bold green]Google Slides URL:[/bold green]")
-    console.print(slide.url or "-")
-    console.print()
-    console.print("[yellow]PDF保存はまだ未実装です。次の段階で追加します。[/yellow]")
+    console.print(f"[green]inline SVGを{len(svg_elements)}件抽出しました。[/green]")
+    console.print(
+        "[yellow]外部画像の埋め込みとPDF変換はまだ実装していません。[/yellow]"
+    )
 
     return None
