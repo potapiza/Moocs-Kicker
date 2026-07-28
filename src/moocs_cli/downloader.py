@@ -2,8 +2,10 @@
 
 from pathlib import Path
 
-from moocs_cli.models import Course, Lecture, Slide
+from moocs_cli.models import Course, Lecture, Page, Slide
 from moocs_cli.utils import ensure_unique_path, safe_filename, slugify_for_path
+
+MAX_PDF_FILENAME_STEM_LENGTH = 180
 
 
 def build_slide_path(
@@ -50,3 +52,20 @@ def save_mock_slide(
     )
 
     return unique_path
+
+
+def build_pdf_path(
+    base_dir: Path,
+    course: Course,
+    lecture: Lecture,
+    page: Page,
+) -> Path:
+    """Build a flat, cross-platform-safe PDF output path."""
+    components = (
+        safe_filename(course.title),
+        safe_filename(lecture.title),
+        safe_filename(page.title),
+    )
+    stem = safe_filename(" - ".join(components))
+    stem = stem[:MAX_PDF_FILENAME_STEM_LENGTH].rstrip(" .") or "untitled"
+    return base_dir / f"{stem}.pdf"

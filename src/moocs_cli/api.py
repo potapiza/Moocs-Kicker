@@ -149,7 +149,8 @@ class MoocsApiClient:
 
         if response.status_code in {401, 403}:
             raise AuthenticationRequiredError(
-                "MOOCsのログインが必要です。保存済みCookieが期限切れの可能性があります。"
+                "MOOCsの認証が切れています。"
+                "`moocs auth login` で再ログインしてください。"
             )
 
         try:
@@ -161,7 +162,8 @@ class MoocsApiClient:
 
         if self._is_login_response(response):
             raise AuthenticationRequiredError(
-                "MOOCsのログイン状態を確認できませんでした。再ログインしてください。"
+                "MOOCsの認証が切れています。"
+                "`moocs auth login` で再ログインしてください。"
             )
 
         return response
@@ -344,6 +346,11 @@ class GoogleSlidesClient:
         _raise_for_google_status(response)
 
         if not is_google_slides_embed_url(str(response.url)):
+            if response.url.host == "accounts.google.com":
+                raise GoogleSlidesAuthenticationRequiredError(
+                    "Google Slidesの認証が切れています。"
+                    "`moocs auth login` で再ログインしてください。"
+                )
             raise GoogleSlidesError(
                 "Google Slides embed URL以外へリダイレクトされたため取得を中止しました。"
             )

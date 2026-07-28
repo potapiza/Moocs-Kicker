@@ -297,6 +297,40 @@ def test_google_401_stops_before_svg_parsing(monkeypatch) -> None:
     assert not svg_parser_called
 
 
+def test_google_login_redirect_requests_reauthentication() -> None:
+    def login_redirect(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "docs.google.com":
+            return httpx.Response(
+                302,
+                request=request,
+                headers={
+                    "location": "https://accounts.google.com/signin",
+                },
+            )
+        return httpx.Response(
+            200,
+            request=request,
+            headers={"content-type": "text/html; charset=utf-8"},
+            text="<html>login</html>",
+        )
+
+    client = GoogleSlidesClient()
+    client.client.close()
+    client.client = httpx.Client(
+        follow_redirects=True,
+        transport=httpx.MockTransport(login_redirect),
+    )
+
+    try:
+        with pytest.raises(
+            GoogleSlidesAuthenticationRequiredError,
+            match="moocs auth login",
+        ):
+            client.get_embed_html(make_slide())
+    finally:
+        client.close()
+
+
 def test_google_authentication_error_is_user_facing(monkeypatch, capsys) -> None:
     def fail_workflow() -> None:
         raise GoogleSlidesAuthenticationRequiredError(

@@ -1,5 +1,6 @@
 """Download workflows."""
 
+from contextlib import suppress
 from pathlib import Path
 
 from rich.console import Console
@@ -9,8 +10,10 @@ from moocs_cli.api import GoogleSlidesClient, MoocsApiClient
 from moocs_cli.config import load_config
 from moocs_cli.errors import MoocsCliError
 from moocs_cli.license import require_valid_license
+from moocs_cli.utils import ensure_unique_path
 
 console = Console()
+PDF_OUTPUT_DIR = Path("output/pdf")
 
 
 def run_mock_download() -> Path:
@@ -40,11 +43,7 @@ def run_mock_download() -> Path:
 
 
 def run_api_download() -> Path | None:
-    """Run real MOOCs download workflow.
-
-    For now, this only resolves and displays Google Slides URLs.
-    PDF generation is intentionally not implemented yet.
-    """
+    """Run the real MOOCs-to-PDF download workflow."""
     try:
         return _run_api_download()
     except MoocsCliError as error:
@@ -68,14 +67,31 @@ def _run_api_download() -> Path | None:
         return None
 
     slide = browser.select_slide(slides)
+    destination = downloader.build_pdf_path(
+        base_dir=PDF_OUTPUT_DIR,
+        course=course,
+        lecture=lecture,
+        page=page,
+    )
+    destination = ensure_unique_path(destination)
 
-    with GoogleSlidesClient() as google_client:
-        svg_elements = google_client.get_inline_svgs(slide)
+    try:
+        with GoogleSlidesClient() as google_client:
+            svg_elements = google_client.get_inline_svgs(slide)
+            svg_elements = google_client.embed_external_images(svg_elements)
+            svg_elements = google_client.embed_transparent_text(svg_elements)
+            result = google_client.write_pdf(svg_elements, destination)
+    except Exception:
+        with suppress(OSError):
+            destination.unlink(missing_ok=True)
+        raise
 
     console.print()
-    console.print(f"[green]inline SVGを{len(svg_elements)}件抽出しました。[/green]")
+    console.print("[green]PDFを保存しました。[/green]")
+    console.print(f"[bold]出力先:[/bold] {destination.resolve()}")
+    console.print(f"[bold]ページ数:[/bold] {result.page_count}")
     console.print(
-        "[yellow]外部画像の埋め込みとPDF変換はまだ実装していません。[/yellow]"
+        f"[bold]ファイルサイズ:[/bold] {destination.stat().st_size} bytes"
     )
 
-    return None
+    return destination

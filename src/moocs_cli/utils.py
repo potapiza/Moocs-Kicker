@@ -3,19 +3,32 @@
 from pathlib import Path
 
 INVALID_FILENAME_CHARS = '<>:"/\\|?*'
+WINDOWS_RESERVED_NAMES = {
+    "CON",
+    "PRN",
+    "AUX",
+    "NUL",
+    *(f"COM{index}" for index in range(1, 10)),
+    *(f"LPT{index}" for index in range(1, 10)),
+}
 
 
 def safe_filename(name: str) -> str:
     """Return a filename safe for Windows/macOS/Linux."""
-    cleaned = name
-
-    for char in INVALID_FILENAME_CHARS:
-        cleaned = cleaned.replace(char, "_")
+    cleaned = "".join(
+        "_"
+        if character in INVALID_FILENAME_CHARS or ord(character) < 32
+        else character
+        for character in name
+    )
 
     cleaned = cleaned.strip(" .")
 
     if not cleaned:
         return "untitled"
+
+    if cleaned.partition(".")[0].upper() in WINDOWS_RESERVED_NAMES:
+        cleaned = f"_{cleaned}"
 
     return cleaned
 

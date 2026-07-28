@@ -43,11 +43,6 @@ def get_google_session_file() -> Path:
     return ensure_data_dir() / "google" / "session.json"
 
 
-def get_google_browser_profile_dir() -> Path:
-    """Return the moocs-cli-only Google browser profile directory."""
-    return ensure_data_dir() / "google" / "browser-profile"
-
-
 def load_json(path: Path) -> dict[str, Any]:
     """Load JSON data from a file.
 
