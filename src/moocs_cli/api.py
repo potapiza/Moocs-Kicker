@@ -19,14 +19,18 @@ from moocs_cli.errors import (
     GoogleSlidesError,
     MoocsCliError,
     NetworkError,
-    SvgNotFoundError,
 )
 from moocs_cli.google_auth import load_google_cookies
+from moocs_cli.image_embed import ExternalImageEmbedder
 from moocs_cli.models import Course, Lecture, Page, Slide
+from moocs_cli.pdf_export import PdfConversionResult, SvgPdfConverter
+from moocs_cli.svg import extract_svgs
+from moocs_cli.text_embed import TransparentTextEmbedder
 
 BASE_URL = "https://moocs.iniad.org"
 GOOGLE_SLIDES_EMBED_PATH = re.compile(
-    r"^/presentation/d/(?:e/)?[A-Za-z0-9_-]+/embed/?$"
+    r"^/presentation/(?:u/[0-9]+/)?d/(?:e/)?"
+    r"[A-Za-z0-9_-]+/(?:embed|pubembed)/?$"
 )
 
 
@@ -351,20 +355,31 @@ class GoogleSlidesClient:
         return response.text
 
     def extract_inline_svgs(self, html: str) -> list[str]:
-        """Extract inline SVG markup without fetching referenced resources."""
-        soup = BeautifulSoup(html, "html.parser")
-        svg_elements = [str(svg) for svg in soup.find_all("svg")]
-
-        if not svg_elements:
-            raise SvgNotFoundError(
-                "Google Slidesのembed HTMLにinline SVGが見つかりませんでした。"
-            )
-
-        return svg_elements
+        """Extract validated inline or JavaScript-escaped SVG markup."""
+        return extract_svgs(html)
 
     def get_inline_svgs(self, slide: Slide) -> list[str]:
         """Get embed HTML and extract its inline SVG elements."""
         return self.extract_inline_svgs(self.get_embed_html(slide))
+
+    def embed_external_images(self, svgs: list[str]) -> list[str]:
+        """Return validated SVGs with safe external raster images embedded."""
+        with ExternalImageEmbedder(
+            google_cookies=self.client.cookies,
+        ) as embedder:
+            return embedder.embed_svgs(svgs).svgs
+
+    def embed_transparent_text(self, svgs: list[str]) -> list[str]:
+        """Return validated SVGs with searchable transparent text embedded."""
+        return TransparentTextEmbedder().embed_svgs(svgs).svgs
+
+    def write_pdf(
+        self,
+        svgs: list[str],
+        destination: Path,
+    ) -> PdfConversionResult:
+        """Convert preprocessed SVGs into one ordered PDF."""
+        return SvgPdfConverter().write(svgs, destination)
 
 
 def _page_order(page_id: str) -> int | None:
@@ -417,6 +432,7 @@ def is_google_slides_embed_url(url: str) -> bool:
         and parsed.username is None
         and parsed.password is None
         and not parsed.fragment
+        and "%" not in parsed.path
         and GOOGLE_SLIDES_EMBED_PATH.fullmatch(parsed.path) is not None
     )
 
